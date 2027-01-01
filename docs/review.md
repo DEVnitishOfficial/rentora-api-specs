@@ -48,10 +48,10 @@ Alerts in the website (`/v1/notifications`) and a choice of which also go to ema
 4. Property marks 101-B as occupied. Billing creates the first invoice.
 5. `POST /v1/leases/{id}/payments` with `amount_paise: 900000, method: cash`.
 
-## Questions for the product owner
-| # | Question | What the contract assumes |
-|---|---|---|
-| 1 | Ravi paid until 14 Dec but leaves on 30 Nov. Does he get rent back? | No. The owner can add a discount |
-| 2 | Is there an automatic late fee? | No. The owner adds a charge by hand |
-| 3 | Can the public see the exact address? | No, only area and city |
-| 4 | Do all rooms in a building pay the same electricity rate and sweeper charge? | Yes. Differences are handled with adjustments |
+## Decisions (2 Jan 2027)
+| Question | Decision |
+|---|---|
+| Ravi paid until 14 Dec but leaves on 30 Nov. Does he get rent back? | No. The owner can add a discount |
+| Is there an automatic late fee? | No. The owner adds a charge by hand |
+| Can the public see the exact address? | **Yes**, the building's full address. Room numbers and renters stay private |
+| Same electricity rate and sweeper charge for a whole building? | Yes. Differences are handled with adjustments |

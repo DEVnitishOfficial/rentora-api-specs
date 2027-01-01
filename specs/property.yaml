@@ -971,14 +971,13 @@ components:
         facilities: { $ref: '#/components/schemas/Facilities' }
     PublicListing:
       type: object
-      description: Shows the area and city. The full address and room numbers are never public
-      required: [property_id, name, kind, area, city, facilities, room_types, can_reveal_phone]
+      description: Shows the building's exact address. Room numbers and renters are never public
+      required: [property_id, name, kind, address, facilities, room_types, can_reveal_phone]
       properties:
         property_id: { $ref: './common.yaml#/components/schemas/Id' }
         name: { type: string }
         kind: { $ref: '#/components/schemas/PropertyKind' }
-        area: { type: string }
-        city: { type: string }
+        address: { $ref: '#/components/schemas/Address' }
         facilities: { $ref: '#/components/schemas/Facilities' }
         room_types: { type: array, description: Only types with a vacancy, items: { $ref: '#/components/schemas/PublicRoomType' } }
         cover_photo_url: { type: string, format: uri }
