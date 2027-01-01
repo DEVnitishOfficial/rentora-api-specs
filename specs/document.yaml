@@ -1,0 +1,198 @@
+openapi: 3.0.3
+info:
+  title: Rentora Document API
+  version: 0.1.0
+  description: Private files such as renter ID documents and meter photos. Platform admins have no access.
+servers: [{ url: https://api.example.com/document }]
+security: [{ oidc: [] }]
+tags:
+  - { name: Document, description: 'Upload, view, delete and see who viewed' }
+
+paths:
+  /v1/documents:
+    get:
+      operationId: listDocuments
+      tags: [Document]
+      summary: List the documents of a renter or room
+      description: Details only. To open a file, ask for a view link.
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { name: subject_id, in: query, required: true, description: A renter or room, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+        - { name: kind, in: query, schema: { $ref: '#/components/schemas/DocumentKind' } }
+        - { $ref: './common.yaml#/components/parameters/Limit' }
+        - { $ref: './common.yaml#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Document' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    post:
+      operationId: createDocument
+      tags: [Document]
+      summary: Start an upload
+      description: >-
+        Upload the file with the ticket, then call complete. An upload that is
+        never completed is removed after a day. 404: no such renter or room.
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/DocumentCreate' } } } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [document, upload]
+                properties:
+                  document: { $ref: '#/components/schemas/Document' }
+                  upload: { $ref: './common.yaml#/components/schemas/UploadTicket' }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/documents/{document_id}:
+    parameters: [{ $ref: '#/components/parameters/DocumentId' }]
+    get:
+      operationId: getDocument
+      tags: [Document]
+      summary: Show a document's details and scan status
+      x-allowed-roles: [org-owner]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Document' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    delete:
+      operationId: deleteDocument
+      tags: [Document]
+      summary: Delete a document for good
+      description: The file is removed. The access log keeps the fact that it existed.
+      x-allowed-roles: [org-owner]
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/documents/{document_id}/complete:
+    post:
+      operationId: completeDocument
+      tags: [Document]
+      summary: Say that the upload finished
+      description: >-
+        Starts the file type check and the malware scan. The file cannot be
+        opened until its status is ready. 409: nothing was uploaded.
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: '#/components/parameters/DocumentId' }]
+      responses:
+        '202': { description: Scanning, content: { application/json: { schema: { $ref: '#/components/schemas/Document' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/documents/{document_id}/view-links:
+    post:
+      operationId: createViewLink
+      tags: [Document]
+      summary: Get a link that opens the file for 5 minutes
+      description: 'Every call is written to the access log. 409: the file is not ready.'
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: '#/components/parameters/DocumentId' }]
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/ViewLink' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '429': { $ref: './common.yaml#/components/responses/RateLimited' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/documents/{document_id}/access-log:
+    get:
+      operationId: listDocumentAccess
+      tags: [Document]
+      summary: 'Who opened this file, newest first'
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: '#/components/parameters/DocumentId' }, { $ref: './common.yaml#/components/parameters/Limit' }, { $ref: './common.yaml#/components/parameters/Cursor' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AccessEntry' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+components:
+  securitySchemes:
+    oidc: { $ref: './common.yaml#/components/securitySchemes/oidc' }
+  parameters:
+    DocumentId: { name: document_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+  schemas:
+    DocumentKind:
+      type: string
+      enum: [aadhaar_masked, driving_licence, passport, voter_id, pan, photo, rent_agreement, police_verification, meter_photo, other]
+    DocumentCreate:
+      type: object
+      required: [subject_type, subject_id, kind, content_type, size_bytes]
+      properties:
+        subject_type: { type: string, enum: [renter, room], description: room is only for meter_photo }
+        subject_id: { $ref: './common.yaml#/components/schemas/Id' }
+        kind: { $ref: '#/components/schemas/DocumentKind' }
+        content_type: { type: string, enum: [image/jpeg, image/png, application/pdf] }
+        size_bytes: { type: integer, minimum: 1, maximum: 10485760, description: At most 10 MB }
+        aadhaar_is_masked:
+          type: boolean
+          description: Must be true for aadhaar_masked. The owner confirms that only the last 4 digits are visible
+    Document:
+      type: object
+      required: [id, subject_type, subject_id, kind, content_type, size_bytes, status, created_at]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        subject_type: { type: string, enum: [renter, room] }
+        subject_id: { $ref: './common.yaml#/components/schemas/Id' }
+        kind: { $ref: '#/components/schemas/DocumentKind' }
+        content_type: { type: string }
+        size_bytes: { type: integer }
+        status: { type: string, enum: [awaiting_upload, scanning, ready, rejected] }
+        rejected_because: { type: string, enum: [wrong_type, too_large, malware] }
+        delete_after: { type: string, format: date, description: 'Set at move-out. The file is deleted on this day' }
+        created_at: { type: string, format: date-time }
+    ViewLink:
+      type: object
+      required: [url, expires_at]
+      properties:
+        url: { type: string, format: uri }
+        expires_at: { type: string, format: date-time }
+    AccessEntry:
+      type: object
+      required: [user_id, action, at]
+      properties:
+        user_id: { $ref: './common.yaml#/components/schemas/Id' }
+        action: { type: string, enum: [uploaded, view_link_created] }
+        at: { type: string, format: date-time }

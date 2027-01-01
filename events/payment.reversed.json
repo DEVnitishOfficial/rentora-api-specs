@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "payment.reversed",
+  "description": "Sent by billing. A payment entered by mistake was undone.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "type",
+    "org_id",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "payment.reversed"
+    },
+    "org_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "payment_id",
+        "lease_id",
+        "amount_paise"
+      ],
+      "properties": {
+        "payment_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "lease_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "amount_paise": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "type": "payment.reversed",
+      "org_id": "00000000-0000-4000-8000-000000000008",
+      "occurred_at": "2026-12-10T04:30:00Z",
+      "data": {
+        "payment_id": "00000000-0000-4000-8000-000000000007",
+        "lease_id": "00000000-0000-4000-8000-000000000001",
+        "amount_paise": 1000000
+      }
+    }
+  ]
+}

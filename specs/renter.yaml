@@ -1,0 +1,371 @@
+openapi: 3.0.3
+info:
+  title: Rentora Renter API
+  version: 0.1.0
+  description: Renters, leases, move-in and move-out.
+servers: [{ url: https://api.example.com/renter }]
+security: [{ oidc: [] }]
+tags:
+  - { name: Renter, description: The people living in the rooms }
+  - { name: Lease, description: 'Who lives where, for how much' }
+
+paths:
+  /v1/renters:
+    get:
+      operationId: listRenters
+      tags: [Renter]
+      summary: Find renters by name or phone
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { name: q, in: query, description: 'Part of a name, or the last digits of a phone number', schema: { type: string, minLength: 2, maxLength: 100 } }
+        - { name: living_here, in: query, description: Only renters with (true) or without (false) an active lease, schema: { type: boolean } }
+        - { name: police_verification, in: query, schema: { $ref: '#/components/schemas/PoliceVerification' } }
+        - { $ref: './common.yaml#/components/parameters/Limit' }
+        - { $ref: './common.yaml#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/RenterSummary' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    post:
+      operationId: createRenter
+      tags: [Renter]
+      summary: Add a renter
+      description: >-
+        Consent is required, because personal data is stored from this moment.
+        409: a renter with this phone number already exists.
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RenterCreate' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Renter' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/renters/{renter_id}:
+    parameters: [{ $ref: '#/components/parameters/RenterId' }]
+    get:
+      operationId: getRenter
+      tags: [Renter]
+      summary: Show one renter
+      x-allowed-roles: [org-owner]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Renter' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    patch:
+      operationId: updateRenter
+      tags: [Renter]
+      summary: Correct or complete a renter's details
+      description: '409: another renter already has this phone number.'
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RenterUpdate' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Renter' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/renters/{renter_id}/export:
+    get:
+      operationId: exportRenter
+      tags: [Renter]
+      summary: Everything this service stores about a renter
+      description: >-
+        For a renter who asks for a copy of their data. Invoices and documents
+        come from their own services. Every export is logged.
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: '#/components/parameters/RenterId' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RenterExport' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/renters/{renter_id}/erase:
+    post:
+      operationId: eraseRenter
+      tags: [Renter]
+      summary: Delete a renter's personal data
+      description: >-
+        For a renter who asks for deletion. Cannot be undone. Removes name,
+        phone, addresses, contacts and notes, and sends renter.erased so that
+        documents are deleted too. Amounts stay, without a name, so the owner's
+        totals remain correct. 409: the renter still has an active lease.
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: '#/components/parameters/RenterId' }]
+      responses:
+        '204': { description: Erased }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/leases:
+    get:
+      operationId: listLeases
+      tags: [Lease]
+      summary: List leases
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/LeaseStatus' } }
+        - { name: property_id, in: query, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+        - { name: room_id, in: query, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+        - { name: renter_id, in: query, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+        - { $ref: './common.yaml#/components/parameters/Limit' }
+        - { $ref: './common.yaml#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Lease' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    post:
+      operationId: startLease
+      tags: [Lease]
+      summary: Move a renter in
+      description: >-
+        Checks the unit with the property service and sends lease.started, which
+        updates the vacancy and creates the first invoice. 409: the unit already
+        has an active lease, or the house rules changed since they were shown.
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: './common.yaml#/components/parameters/IdempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LeaseStart' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Lease' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/leases/{lease_id}:
+    get:
+      operationId: getLease
+      tags: [Lease]
+      summary: Show one lease with its rent history
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: '#/components/parameters/LeaseId' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/LeaseDetail' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/leases/{lease_id}/rent-changes:
+    post:
+      operationId: changeRent
+      tags: [Lease]
+      summary: Change this renter's rent from a date
+      description: >-
+        Invoices already sent never change. Sends lease.changed. 409: the lease
+        has ended, or an invoice for that date was already sent.
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: '#/components/parameters/LeaseId' }, { $ref: './common.yaml#/components/parameters/IdempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RentChange' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/LeaseDetail' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/leases/{lease_id}/end:
+    post:
+      operationId: endLease
+      tags: [Lease]
+      summary: Move a renter out
+      description: >-
+        Sends lease.ended, which frees the unit and creates the final invoice.
+        Use entered_by_mistake for a wrong entry, which cancels its unpaid
+        invoices. 409: the lease has already ended, or it was entered by mistake
+        but has payments that must be reversed first.
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: '#/components/parameters/LeaseId' }, { $ref: './common.yaml#/components/parameters/IdempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LeaseEnd' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Lease' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+components:
+  securitySchemes:
+    oidc: { $ref: './common.yaml#/components/securitySchemes/oidc' }
+  parameters:
+    RenterId: { name: renter_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+    LeaseId: { name: lease_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+  schemas:
+    PoliceVerification: { type: string, enum: [not_started, submitted, verified] }
+    EmergencyContact:
+      type: object
+      required: [name, relation, phone]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        relation: { type: string, minLength: 2, maxLength: 50, example: Father }
+        phone: { $ref: './common.yaml#/components/schemas/Phone' }
+    Consent:
+      type: object
+      description: Proof that the renter agreed to their data being stored
+      required: [notice_version, language, method, given_at]
+      properties:
+        notice_version: { type: string, maxLength: 50, description: Which privacy notice they were shown }
+        language: { type: string, maxLength: 10, example: en }
+        method: { type: string, enum: [on_owner_device, signed_paper] }
+        given_at: { type: string, format: date-time }
+    RenterCreate:
+      type: object
+      required: [name, phone, emergency_contact, consent]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120, example: Ravi Kumar }
+        phone: { $ref: './common.yaml#/components/schemas/Phone' }
+        email: { type: string, format: email, maxLength: 254 }
+        permanent_address: { type: string, maxLength: 500 }
+        occupation: { type: string, maxLength: 120 }
+        emergency_contact: { $ref: '#/components/schemas/EmergencyContact' }
+        police_verification: { $ref: '#/components/schemas/PoliceVerification' }
+        notes: { $ref: '#/components/schemas/Notes' }
+        consent: { $ref: '#/components/schemas/Consent' }
+    RenterUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        phone: { $ref: './common.yaml#/components/schemas/Phone' }
+        email: { type: string, format: email, maxLength: 254, nullable: true }
+        permanent_address: { type: string, maxLength: 500, nullable: true }
+        occupation: { type: string, maxLength: 120, nullable: true }
+        emergency_contact: { $ref: '#/components/schemas/EmergencyContact' }
+        police_verification: { $ref: '#/components/schemas/PoliceVerification' }
+        notes: { type: string, maxLength: 2000, nullable: true }
+    Notes: { type: string, maxLength: 2000, description: Private to this owner. Never shared with other owners }
+    Renter:
+      type: object
+      required: [id, name, phone, emergency_contact, police_verification, consent, created_at]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        name: { type: string }
+        phone: { $ref: './common.yaml#/components/schemas/Phone' }
+        email: { type: string }
+        permanent_address: { type: string }
+        occupation: { type: string }
+        emergency_contact: { $ref: '#/components/schemas/EmergencyContact' }
+        police_verification: { $ref: '#/components/schemas/PoliceVerification' }
+        notes: { $ref: '#/components/schemas/Notes' }
+        consent: { $ref: '#/components/schemas/Consent' }
+        active_lease_id: { $ref: './common.yaml#/components/schemas/Id' }
+        created_at: { type: string, format: date-time }
+    RenterSummary:
+      type: object
+      required: [id, name, phone, police_verification]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        name: { type: string }
+        phone: { $ref: './common.yaml#/components/schemas/Phone' }
+        police_verification: { $ref: '#/components/schemas/PoliceVerification' }
+        active_lease_id: { $ref: './common.yaml#/components/schemas/Id' }
+        room_number: { type: string, description: Of the active lease }
+    RenterExport:
+      type: object
+      required: [exported_at, renter, leases]
+      properties:
+        exported_at: { type: string, format: date-time }
+        renter: { $ref: '#/components/schemas/Renter' }
+        leases: { type: array, items: { $ref: '#/components/schemas/LeaseDetail' } }
+
+    LeaseStatus: { type: string, enum: [active, ended] }
+    DueMode:
+      type: string
+      enum: [own_date, first_of_month]
+      description: 'own_date repeats on the start day. first_of_month bills the days up to the 1st first'
+    LeaseStart:
+      type: object
+      required: [renter_id, unit_id, rent_paise, deposit_paise, due_mode, start_date, accepted_house_rules_version]
+      properties:
+        renter_id: { $ref: './common.yaml#/components/schemas/Id' }
+        unit_id: { $ref: './common.yaml#/components/schemas/Id' }
+        rent_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        deposit_paise: { type: integer, format: int64, minimum: 0, maximum: 100000000000, description: Agreed deposit. Money received is recorded in billing }
+        due_mode: { $ref: '#/components/schemas/DueMode' }
+        start_date: { type: string, format: date }
+        accepted_house_rules_version: { type: integer, minimum: 0, description: The version the renter was shown }
+    Lease:
+      type: object
+      required: [id, renter_id, renter_name, unit_id, unit_label, room_id, room_number, property_id, rent_paise, deposit_paise, due_mode, start_date, status]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        renter_id: { $ref: './common.yaml#/components/schemas/Id' }
+        renter_name: { type: string, description: Empty after the renter is erased }
+        unit_id: { $ref: './common.yaml#/components/schemas/Id' }
+        unit_label: { type: string, example: B }
+        room_id: { $ref: './common.yaml#/components/schemas/Id' }
+        room_number: { type: string, example: '101' }
+        property_id: { $ref: './common.yaml#/components/schemas/Id' }
+        rent_paise: { type: integer, format: int64, description: Rent today }
+        deposit_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        due_mode: { $ref: '#/components/schemas/DueMode' }
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        end_reason: { $ref: '#/components/schemas/EndReason' }
+        status: { $ref: '#/components/schemas/LeaseStatus' }
+    RentChange:
+      type: object
+      required: [rent_paise, effective_from]
+      properties:
+        rent_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        effective_from: { type: string, format: date }
+    LeaseDetail:
+      type: object
+      required: [lease, rent_history, accepted_house_rules_version, house_rules_accepted_at]
+      properties:
+        lease: { $ref: '#/components/schemas/Lease' }
+        rent_history: { type: array, items: { $ref: '#/components/schemas/RentChange' } }
+        accepted_house_rules_version: { type: integer }
+        house_rules_accepted_at: { type: string, format: date-time }
+    EndReason: { type: string, enum: [moved_out, left_without_informing, asked_to_leave, entered_by_mistake] }
+    LeaseEnd:
+      type: object
+      required: [end_date, reason]
+      properties:
+        end_date: { type: string, format: date, description: Last day in the room. Today or earlier }
+        reason: { $ref: '#/components/schemas/EndReason' }

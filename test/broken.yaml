@@ -1,0 +1,30 @@
+# Breaks every Rentora rule on purpose. lint.test.mjs checks that each is caught.
+openapi: 3.0.3
+info: { title: Broken, version: 0.0.1, description: Test only }
+servers: [{ url: https://api.example.com }]
+paths:
+  /v1/leases/{lease_id}/payments:
+    post:
+      operationId: noRolesNoKeyNoErrors
+      summary: No roles, no Idempotency-Key, no error responses, decimal money, org in body
+      parameters:
+        - { name: lease_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                org_id: { type: string }
+                amount: { type: number }
+      responses:
+        '201': { description: Created }
+  /rooms:
+    get:
+      operationId: openByAccident
+      summary: No login, no version and the org in the query
+      security: []
+      parameters:
+        - { name: org_id, in: query, schema: { type: string } }
+      responses:
+        '200': { description: OK }

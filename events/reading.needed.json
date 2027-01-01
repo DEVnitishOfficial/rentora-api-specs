@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reading.needed",
+  "description": "Sent by billing. The next invoice would go out without electricity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "type",
+    "org_id",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "reading.needed"
+    },
+    "org_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "room_id",
+        "property_id",
+        "invoice_on"
+      ],
+      "properties": {
+        "room_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "property_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "invoice_on": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "type": "reading.needed",
+      "org_id": "00000000-0000-4000-8000-000000000008",
+      "occurred_at": "2026-12-10T04:30:00Z",
+      "data": {
+        "room_id": "00000000-0000-4000-8000-000000000004",
+        "property_id": "00000000-0000-4000-8000-000000000005",
+        "invoice_on": "2026-12-10"
+      }
+    }
+  ]
+}

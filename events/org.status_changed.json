@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "org.status_changed",
+  "description": "Sent by property. A platform admin verified or suspended an owner.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "type",
+    "org_id",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "org.status_changed"
+    },
+    "org_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "verified",
+            "suspended"
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "type": "org.status_changed",
+      "org_id": "00000000-0000-4000-8000-000000000008",
+      "occurred_at": "2026-12-10T04:30:00Z",
+      "data": {
+        "status": "verified"
+      }
+    }
+  ]
+}

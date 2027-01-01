@@ -1,0 +1,112 @@
+# Parts every contract shares. This is not an API by itself.
+components:
+  securitySchemes:
+    oidc:
+      type: openIdConnect
+      description: Keycloak access token. The org always comes from this token.
+      openIdConnectUrl: https://auth.example.com/realms/rentora/.well-known/openid-configuration
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      description: How many items to return
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    Cursor:
+      name: cursor
+      in: query
+      description: The next_cursor of the previous page
+      schema: { type: string, maxLength: 500 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        A new UUID for each action the user takes. Sending the same key again
+        returns the first result, so a double tap cannot act twice.
+      schema: { type: string, format: uuid }
+
+  responses:
+    InvalidRequest:
+      description: The request cannot be read, for example broken JSON
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthenticated:
+      description: Not logged in, or the login expired
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: The caller's role may not do this
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Does not exist, or belongs to another org. The two look the same on purpose
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: Not possible in the current state. The operation lists the reasons
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ValidationFailed:
+      description: Some fields are wrong. See field_errors
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    RateLimited:
+      description: Too many requests. Wait for the Retry-After time
+      headers:
+        Retry-After: { description: Seconds to wait, schema: { type: integer } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unexpected:
+      description: Any other error, such as 500 or 503. Never contains internal detail
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code:
+          type: string
+          enum: [invalid_request, unauthenticated, forbidden, not_found, conflict, too_large, validation_failed, rate_limited, internal, unavailable]
+        message: { type: string, description: Safe to show to the user }
+        request_id: { type: string, description: Quote this when asking for support }
+        field_errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string, example: rent_paise }
+              message: { type: string, example: must be more than zero }
+    NextCursor:
+      type: string
+      description: Missing on the last page
+    Id: { type: string, format: uuid }
+    Paise:
+      type: integer
+      format: int64
+      minimum: 0
+      maximum: 100000000000
+      description: Money in whole paise. ₹9,000 is 900000
+      example: 900000
+    PositivePaise:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 100000000000
+      description: Money in whole paise, more than zero
+      example: 900000
+    Phone:
+      type: string
+      pattern: '^\+[1-9][0-9]{7,14}$'
+      description: With country code
+      example: '+919800000001'
+    Month:
+      type: string
+      pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+      example: 2026-12
+    UploadTicket:
+      type: object
+      description: >-
+        Send the file straight to storage as a multipart form POST: every entry
+        of `fields` first, then the file as `file`. Storage refuses a wrong size
+        or type.
+      required: [url, fields, expires_at]
+      properties:
+        url: { type: string, format: uri }
+        fields: { type: object, additionalProperties: { type: string } }
+        expires_at: { type: string, format: date-time }

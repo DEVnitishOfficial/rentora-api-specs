@@ -1,0 +1,21 @@
+{
+  "name": "rentora-api-specs",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "lint": "spectral lint \"specs/!(common).yaml\" --fail-severity=warn",
+    "test": "node --test",
+    "bundle": "redocly bundle",
+    "check": "npm run lint && npm test && npm run bundle"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.99.0",
+    "@stoplight/spectral-cli": "6.17.1",
+    "ajv": "8.21.0",
+    "ajv-formats": "3.0.1",
+    "yaml": "2.9.1"
+  }
+}

@@ -1,0 +1,993 @@
+openapi: 3.0.3
+info:
+  title: Rentora Property API
+  version: 0.1.0
+  description: Orgs, properties, floors, room types, rooms, units, photos, house rules and the public room search.
+servers: [{ url: https://api.example.com/property }]
+security: [{ oidc: [] }]
+tags:
+  - { name: Org, description: The owner's business }
+  - { name: Admin, description: Verifying owners }
+  - { name: Property, description: 'Buildings, PGs and flats' }
+  - { name: Floor, description: Floors of a property }
+  - { name: Room type, description: Size and price presets }
+  - { name: Room, description: Rooms and the units inside them }
+  - { name: Photo, description: Photos shown in the listing }
+  - { name: Listing, description: What the public sees }
+  - { name: Public, description: 'Room search, no login' }
+
+paths:
+  /v1/orgs:
+    post:
+      operationId: createOrg
+      tags: [Org]
+      summary: Finish sign-up by creating the business
+      description: >-
+        For a user who has just registered. Makes them org-owner. They need a
+        fresh token afterwards, because the old one does not carry the org.
+        409: the user already has an org.
+      x-allowed-roles: [registered]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OrgCreate' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Org' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/org:
+    get:
+      operationId: getOrg
+      tags: [Org]
+      summary: Show my business
+      x-allowed-roles: [org-owner]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Org' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    patch:
+      operationId: updateOrg
+      tags: [Org]
+      summary: Change my business details
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OrgUpdate' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Org' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/admin/orgs:
+    get:
+      operationId: listOrgs
+      tags: [Admin]
+      summary: List owners, for example those waiting for verification
+      x-allowed-roles: [platform-admin]
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/OrgStatus' } }
+        - { $ref: './common.yaml#/components/parameters/Limit' }
+        - { $ref: './common.yaml#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Org' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/admin/orgs/{org_id}/status:
+    put:
+      operationId: setOrgStatus
+      tags: [Admin]
+      summary: Verify, suspend or reinstate an owner
+      description: >-
+        Suspending hides every listing at once. The owner can still read their
+        records. Each change is logged with the admin and the reason.
+        Sends org.status_changed.
+      x-allowed-roles: [platform-admin]
+      parameters:
+        - { name: org_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status: { type: string, enum: [verified, suspended] }
+                reason: { type: string, minLength: 3, maxLength: 500 }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Org' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/properties:
+    get:
+      operationId: listProperties
+      tags: [Property]
+      summary: List my properties with their vacancy
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { $ref: './common.yaml#/components/parameters/Limit' }
+        - { $ref: './common.yaml#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Property' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    post:
+      operationId: createProperty
+      tags: [Property]
+      summary: Add a building, PG or flat
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PropertyCreate' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Property' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/properties/{property_id}:
+    parameters: [{ $ref: '#/components/parameters/PropertyId' }]
+    get:
+      operationId: getProperty
+      tags: [Property]
+      summary: Show one property
+      x-allowed-roles: [org-owner]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Property' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    patch:
+      operationId: updateProperty
+      tags: [Property]
+      summary: Change a property
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PropertyUpdate' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Property' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    delete:
+      operationId: archiveProperty
+      tags: [Property]
+      summary: Archive a property
+      description: 'Hidden from now on, but its history is kept. 409: someone still lives there.'
+      x-allowed-roles: [org-owner]
+      responses:
+        '204': { description: Archived }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/properties/{property_id}/house-rules:
+    parameters: [{ $ref: '#/components/parameters/PropertyId' }]
+    get:
+      operationId: getHouseRules
+      tags: [Property]
+      summary: Show the current house rules
+      x-allowed-roles: [org-owner]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/HouseRules' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    put:
+      operationId: setHouseRules
+      tags: [Property]
+      summary: Replace the house rules
+      description: >-
+        Saves a new version. Old versions are kept, because each lease records
+        which version the renter accepted.
+      x-allowed-roles: [org-owner]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rules]
+              properties:
+                rules: { $ref: '#/components/schemas/RuleList' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/HouseRules' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/properties/{property_id}/floors:
+    parameters: [{ $ref: '#/components/parameters/PropertyId' }]
+    get:
+      operationId: listFloors
+      tags: [Floor]
+      summary: List the floors, lowest first
+      x-allowed-roles: [org-owner]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Floor' } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    post:
+      operationId: createFloor
+      tags: [Floor]
+      summary: Add a floor
+      description: '409: this level already exists.'
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FloorCreate' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Floor' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/floors/{floor_id}:
+    parameters:
+      - { name: floor_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+    patch:
+      operationId: updateFloor
+      tags: [Floor]
+      summary: Rename a floor
+      x-allowed-roles: [org-owner]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label: { type: string, minLength: 1, maxLength: 50 }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Floor' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    delete:
+      operationId: deleteFloor
+      tags: [Floor]
+      summary: Remove an empty floor
+      description: '409: the floor still has rooms.'
+      x-allowed-roles: [org-owner]
+      responses:
+        '204': { description: Removed }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/properties/{property_id}/room-types:
+    parameters: [{ $ref: '#/components/parameters/PropertyId' }]
+    get:
+      operationId: listRoomTypes
+      tags: [Room type]
+      summary: List the room types
+      x-allowed-roles: [org-owner]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/RoomType' } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    post:
+      operationId: createRoomType
+      tags: [Room type]
+      summary: Add a room type, for example "Large, 160 sq ft, ₹9,000"
+      description: '409: the name is already used in this property.'
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RoomTypeCreate' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/RoomType' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/room-types/{room_type_id}:
+    parameters:
+      - { name: room_type_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+    patch:
+      operationId: updateRoomType
+      tags: [Room type]
+      summary: Change a room type
+      description: >-
+        A new price changes what new renters see. Current renters keep the rent
+        in their lease. 409: the name is already used, or the number of beds
+        changes while a room of this type is occupied.
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RoomTypeUpdate' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RoomType' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    delete:
+      operationId: deleteRoomType
+      tags: [Room type]
+      summary: Remove an unused room type
+      description: '409: rooms still use it.'
+      x-allowed-roles: [org-owner]
+      responses:
+        '204': { description: Removed }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/properties/{property_id}/rooms:
+    parameters: [{ $ref: '#/components/parameters/PropertyId' }]
+    post:
+      operationId: createRooms
+      tags: [Room]
+      summary: Add one or many rooms
+      description: >-
+        Example: floor 1, type Small, numbers 101 to 110 adds ten rooms. Either
+        all are added or none. 409: a number is already used in this property.
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RoomsCreate' } } } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Room' } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/rooms:
+    get:
+      operationId: listRooms
+      tags: [Room]
+      summary: Find rooms by number, property, floor or vacancy
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { name: number, in: query, description: Start of the room number, schema: { type: string, maxLength: 20 } }
+        - { name: property_id, in: query, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+        - { name: floor_id, in: query, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+        - { name: has_vacancy, in: query, schema: { type: boolean } }
+        - { $ref: './common.yaml#/components/parameters/Limit' }
+        - { $ref: './common.yaml#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Room' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/rooms/{room_id}:
+    parameters:
+      - { name: room_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+    get:
+      operationId: getRoom
+      tags: [Room]
+      summary: Show one room
+      x-allowed-roles: [org-owner]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Room' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    patch:
+      operationId: updateRoom
+      tags: [Room]
+      summary: Change a room
+      description: >-
+        Send null to remove an override and use the room type's value again.
+        409: the number is already used, or rent_mode or the type changes while
+        the room is occupied.
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RoomUpdate' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Room' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    delete:
+      operationId: archiveRoom
+      tags: [Room]
+      summary: Archive a room
+      description: 'Its history is kept. 409: someone still lives there.'
+      x-allowed-roles: [org-owner]
+      responses:
+        '204': { description: Archived }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/units/{unit_id}:
+    get:
+      operationId: getUnit
+      tags: [Room]
+      summary: Show one unit, its room and its price
+      description: The renter service also calls this at move-in, passing on the owner's own token.
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { name: unit_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/UnitDetail' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/properties/{property_id}/photos:
+    parameters: [{ $ref: '#/components/parameters/PropertyId' }]
+    get:
+      operationId: listPhotos
+      tags: [Photo]
+      summary: List the photos
+      x-allowed-roles: [org-owner]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Photo' } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    post:
+      operationId: createPhoto
+      tags: [Photo]
+      summary: Start a photo upload
+      description: 'Upload the file with the ticket, then call complete. 409: the property already has 30 photos.'
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PhotoCreate' } } } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [photo, upload]
+                properties:
+                  photo: { $ref: '#/components/schemas/Photo' }
+                  upload: { $ref: './common.yaml#/components/schemas/UploadTicket' }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/photos/{photo_id}/complete:
+    post:
+      operationId: completePhoto
+      tags: [Photo]
+      summary: Say that the photo upload finished
+      description: >-
+        The real file type is checked and hidden data such as GPS location is
+        removed before anyone sees the photo. 409: nothing was uploaded.
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: '#/components/parameters/PhotoId' }]
+      responses:
+        '202': { description: Being processed, content: { application/json: { schema: { $ref: '#/components/schemas/Photo' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/photos/{photo_id}:
+    delete:
+      operationId: deletePhoto
+      tags: [Photo]
+      summary: Delete a photo
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: '#/components/parameters/PhotoId' }]
+      responses:
+        '204': { description: Deleted }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/properties/{property_id}/listing:
+    parameters: [{ $ref: '#/components/parameters/PropertyId' }]
+    get:
+      operationId: getListing
+      tags: [Listing]
+      summary: Show the listing settings, and why it is hidden if it is
+      x-allowed-roles: [org-owner]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Listing' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    put:
+      operationId: setListing
+      tags: [Listing]
+      summary: Switch the listing on or off and choose whether to show a phone number
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ListingSettings' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Listing' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/public/listings:
+    get:
+      operationId: searchListings
+      tags: [Public]
+      summary: Search vacant rooms
+      security: []
+      parameters:
+        - { name: city, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 100 } }
+        - { name: area, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: kind, in: query, schema: { $ref: '#/components/schemas/PropertyKind' } }
+        - { name: rent_mode, in: query, schema: { $ref: '#/components/schemas/RentMode' } }
+        - { name: min_rent_paise, in: query, schema: { $ref: './common.yaml#/components/schemas/Paise' } }
+        - { name: max_rent_paise, in: query, schema: { $ref: './common.yaml#/components/schemas/Paise' } }
+        - { name: min_area_sqft, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: max_area_sqft, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: floor_level, in: query, description: 0 is the ground floor, schema: { type: integer, minimum: -5, maximum: 200 } }
+        - name: facilities
+          in: query
+          description: 'Must have all of these, for example wifi,lift'
+          style: form
+          explode: false
+          schema: { $ref: '#/components/schemas/Facilities' }
+        - { $ref: './common.yaml#/components/parameters/Limit' }
+        - { $ref: './common.yaml#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/PublicListing' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        '429': { $ref: './common.yaml#/components/responses/RateLimited' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/public/listings/{property_id}:
+    get:
+      operationId: getPublicListing
+      tags: [Public]
+      summary: Show one listing with its house rules
+      security: []
+      parameters: [{ $ref: '#/components/parameters/PropertyId' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/PublicListingDetail' } } } }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '429': { $ref: './common.yaml#/components/responses/RateLimited' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/public/listings/{property_id}/reveal-phone:
+    post:
+      operationId: revealPhone
+      tags: [Public]
+      summary: Show the owner's number after a bot check
+      description: '404 also when the owner chose not to show a number.'
+      security: []
+      parameters: [{ $ref: '#/components/parameters/PropertyId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bot_check_token]
+              properties:
+                bot_check_token: { type: string, minLength: 1, maxLength: 4000 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [phone]
+                properties:
+                  phone: { $ref: './common.yaml#/components/schemas/Phone' }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        '429': { $ref: './common.yaml#/components/responses/RateLimited' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+components:
+  securitySchemes:
+    oidc: { $ref: './common.yaml#/components/securitySchemes/oidc' }
+  parameters:
+    PropertyId: { name: property_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+    PhotoId: { name: photo_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+  schemas:
+    OrgStatus: { type: string, enum: [pending, verified, suspended] }
+    OrgCreate:
+      type: object
+      required: [name, contact_name, phone]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120, example: Mehra Properties }
+        contact_name: { type: string, minLength: 2, maxLength: 120 }
+        phone: { $ref: './common.yaml#/components/schemas/Phone' }
+    OrgUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        contact_name: { type: string, minLength: 2, maxLength: 120 }
+        phone: { $ref: './common.yaml#/components/schemas/Phone' }
+    Org:
+      type: object
+      required: [id, name, contact_name, phone, status, created_at]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        name: { type: string }
+        contact_name: { type: string }
+        phone: { $ref: './common.yaml#/components/schemas/Phone' }
+        status: { $ref: '#/components/schemas/OrgStatus' }
+        created_at: { type: string, format: date-time }
+
+    PropertyKind: { type: string, enum: [building, pg, flat] }
+    Facility:
+      type: string
+      enum: [wifi, lift, parking, power_backup, water_24x7, ro_water, geyser, ac, attached_bathroom, balcony, kitchen, lpg, washing_machine, fridge, tv, bed, wardrobe, meals, housekeeping, cctv, security_guard]
+    Facilities: { type: array, maxItems: 30, uniqueItems: true, items: { $ref: '#/components/schemas/Facility' } }
+    Address:
+      type: object
+      required: [line1, area, city, state, pincode]
+      properties:
+        line1: { type: string, minLength: 2, maxLength: 200 }
+        line2: { type: string, maxLength: 200 }
+        area: { type: string, minLength: 2, maxLength: 100, example: Koramangala }
+        city: { type: string, minLength: 2, maxLength: 100, example: Bengaluru }
+        state: { type: string, minLength: 2, maxLength: 100 }
+        pincode: { type: string, pattern: '^[1-9][0-9]{5}$' }
+    PropertyCreate:
+      type: object
+      required: [name, kind, address]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120, example: mehra1 }
+        kind: { $ref: '#/components/schemas/PropertyKind' }
+        address: { $ref: '#/components/schemas/Address' }
+        facilities: { $ref: '#/components/schemas/Facilities' }
+    PropertyUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        kind: { $ref: '#/components/schemas/PropertyKind' }
+        address: { $ref: '#/components/schemas/Address' }
+        facilities: { $ref: '#/components/schemas/Facilities' }
+    Property:
+      type: object
+      required: [id, name, kind, address, facilities, total_units, vacant_units, created_at]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        name: { type: string }
+        kind: { $ref: '#/components/schemas/PropertyKind' }
+        address: { $ref: '#/components/schemas/Address' }
+        facilities: { $ref: '#/components/schemas/Facilities' }
+        total_units: { type: integer }
+        vacant_units: { type: integer }
+        created_at: { type: string, format: date-time }
+
+    RuleList:
+      type: array
+      maxItems: 50
+      items: { type: string, minLength: 3, maxLength: 500, example: Gate closes at 10:30 pm. Late entry fine ₹100 }
+    HouseRules:
+      type: object
+      required: [version, rules]
+      properties:
+        version: { type: integer, description: 0 until rules are first saved }
+        rules: { $ref: '#/components/schemas/RuleList' }
+        updated_at: { type: string, format: date-time }
+
+    FloorCreate:
+      type: object
+      required: [level]
+      properties:
+        level: { type: integer, minimum: -5, maximum: 200, description: '0 is ground, -1 is basement' }
+        label: { type: string, minLength: 1, maxLength: 50, description: 'Made from the level if left out' }
+    Floor:
+      type: object
+      required: [id, property_id, level, label, total_units, vacant_units]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        property_id: { $ref: './common.yaml#/components/schemas/Id' }
+        level: { type: integer }
+        label: { type: string, example: 1st }
+        total_units: { type: integer }
+        vacant_units: { type: integer }
+
+    RentMode:
+      type: string
+      enum: [whole, per_bed]
+      description: A room is rented whole or bed by bed, never both
+    RoomTypeCreate:
+      type: object
+      required: [name, beds, rent_mode, rent_paise, deposit_paise]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60, example: Large }
+        area_sqft: { type: integer, minimum: 1, maximum: 100000, example: 160 }
+        beds: { type: integer, minimum: 1, maximum: 20 }
+        rent_mode: { $ref: '#/components/schemas/RentMode' }
+        rent_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        deposit_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        facilities: { $ref: '#/components/schemas/Facilities' }
+    RoomTypeUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        area_sqft: { type: integer, minimum: 1, maximum: 100000, nullable: true }
+        beds: { type: integer, minimum: 1, maximum: 20 }
+        rent_mode: { $ref: '#/components/schemas/RentMode' }
+        rent_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        deposit_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        facilities: { $ref: '#/components/schemas/Facilities' }
+    RoomType:
+      type: object
+      required: [id, property_id, name, beds, rent_mode, rent_paise, deposit_paise, facilities]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        property_id: { $ref: './common.yaml#/components/schemas/Id' }
+        name: { type: string }
+        area_sqft: { type: integer }
+        beds: { type: integer }
+        rent_mode: { $ref: '#/components/schemas/RentMode' }
+        rent_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        deposit_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        facilities: { $ref: '#/components/schemas/Facilities' }
+
+    RoomNumber: { type: string, minLength: 1, maxLength: 20, example: '101' }
+    RoomsCreate:
+      type: object
+      required: [floor_id, room_type_id, numbers]
+      properties:
+        floor_id: { $ref: './common.yaml#/components/schemas/Id' }
+        room_type_id: { $ref: './common.yaml#/components/schemas/Id' }
+        numbers:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/RoomNumber' }
+    RoomOverrides:
+      type: object
+      description: Values that differ from the room type. Missing means "same as the type"
+      properties:
+        area_sqft: { type: integer, minimum: 1, maximum: 100000, nullable: true }
+        rent_mode: { type: string, enum: [whole, per_bed, null], nullable: true }
+        rent_paise: { type: integer, format: int64, minimum: 1, maximum: 100000000000, nullable: true }
+        deposit_paise: { type: integer, format: int64, minimum: 0, maximum: 100000000000, nullable: true }
+    RoomUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        number: { $ref: '#/components/schemas/RoomNumber' }
+        floor_id: { $ref: './common.yaml#/components/schemas/Id' }
+        room_type_id: { $ref: './common.yaml#/components/schemas/Id' }
+        overrides: { $ref: '#/components/schemas/RoomOverrides' }
+        extra_facilities: { $ref: '#/components/schemas/Facilities' }
+        note: { type: string, maxLength: 500, nullable: true, example: Has a balcony }
+    Room:
+      type: object
+      required: [id, property_id, floor_id, room_type_id, number, rent_mode, rent_paise, deposit_paise, overrides, extra_facilities, units]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        property_id: { $ref: './common.yaml#/components/schemas/Id' }
+        floor_id: { $ref: './common.yaml#/components/schemas/Id' }
+        room_type_id: { $ref: './common.yaml#/components/schemas/Id' }
+        number: { $ref: '#/components/schemas/RoomNumber' }
+        area_sqft: { type: integer }
+        rent_mode: { $ref: '#/components/schemas/RentMode' }
+        rent_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        deposit_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        overrides: { $ref: '#/components/schemas/RoomOverrides' }
+        extra_facilities: { $ref: '#/components/schemas/Facilities' }
+        note: { type: string }
+        units: { type: array, items: { $ref: '#/components/schemas/Unit' } }
+    Unit:
+      type: object
+      required: [id, label, occupied]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        label: { type: string, description: '"whole", or the bed: A, B, C', example: B }
+        occupied: { type: boolean }
+    UnitDetail:
+      type: object
+      required: [id, label, occupied, room_id, room_number, property_id, rent_paise, deposit_paise, house_rules_version]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        label: { type: string }
+        occupied: { type: boolean }
+        room_id: { $ref: './common.yaml#/components/schemas/Id' }
+        room_number: { $ref: '#/components/schemas/RoomNumber' }
+        property_id: { $ref: './common.yaml#/components/schemas/Id' }
+        rent_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        deposit_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        house_rules_version: { type: integer }
+
+    PhotoCreate:
+      type: object
+      required: [content_type, size_bytes]
+      properties:
+        content_type: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        size_bytes: { type: integer, minimum: 1, maximum: 10485760, description: At most 10 MB }
+        room_type_id: { $ref: './common.yaml#/components/schemas/Id' }
+        caption: { type: string, maxLength: 200 }
+    Photo:
+      type: object
+      required: [id, status]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        room_type_id: { $ref: './common.yaml#/components/schemas/Id' }
+        caption: { type: string }
+        status: { type: string, enum: [awaiting_upload, processing, ready, rejected] }
+        url: { type: string, format: uri, description: Only when ready }
+
+    ListingSettings:
+      type: object
+      required: [enabled, show_phone]
+      properties:
+        enabled: { type: boolean }
+        show_phone: { type: boolean }
+        phone: { $ref: './common.yaml#/components/schemas/Phone' }
+        description: { type: string, maxLength: 2000 }
+    Listing:
+      type: object
+      required: [settings, visible, hidden_because]
+      properties:
+        settings: { $ref: '#/components/schemas/ListingSettings' }
+        visible: { type: boolean }
+        hidden_because:
+          type: array
+          description: Empty when visible
+          items: { type: string, enum: [switched_off, no_vacancy, org_not_verified] }
+
+    PublicRoomType:
+      type: object
+      required: [name, beds, rent_mode, min_rent_paise, max_rent_paise, deposit_paise, vacant_units, floor_levels, facilities]
+      properties:
+        name: { type: string }
+        area_sqft: { type: integer }
+        beds: { type: integer }
+        rent_mode: { $ref: '#/components/schemas/RentMode' }
+        min_rent_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        max_rent_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        deposit_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        vacant_units: { type: integer, minimum: 1 }
+        floor_levels: { type: array, items: { type: integer } }
+        facilities: { $ref: '#/components/schemas/Facilities' }
+    PublicListing:
+      type: object
+      description: Shows the area and city. The full address and room numbers are never public
+      required: [property_id, name, kind, area, city, facilities, room_types, can_reveal_phone]
+      properties:
+        property_id: { $ref: './common.yaml#/components/schemas/Id' }
+        name: { type: string }
+        kind: { $ref: '#/components/schemas/PropertyKind' }
+        area: { type: string }
+        city: { type: string }
+        facilities: { $ref: '#/components/schemas/Facilities' }
+        room_types: { type: array, description: Only types with a vacancy, items: { $ref: '#/components/schemas/PublicRoomType' } }
+        cover_photo_url: { type: string, format: uri }
+        can_reveal_phone: { type: boolean }
+    PublicListingDetail:
+      type: object
+      required: [listing, house_rules, photo_urls]
+      properties:
+        listing: { $ref: '#/components/schemas/PublicListing' }
+        description: { type: string }
+        house_rules: { $ref: '#/components/schemas/RuleList' }
+        photo_urls: { type: array, items: { type: string, format: uri } }

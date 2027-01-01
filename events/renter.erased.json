@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "renter.erased",
+  "description": "Sent by renter. A renter asked for deletion. Delete what you store about them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "type",
+    "org_id",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "renter.erased"
+    },
+    "org_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "renter_id"
+      ],
+      "properties": {
+        "renter_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "type": "renter.erased",
+      "org_id": "00000000-0000-4000-8000-000000000008",
+      "occurred_at": "2026-12-10T04:30:00Z",
+      "data": {
+        "renter_id": "00000000-0000-4000-8000-000000000002"
+      }
+    }
+  ]
+}

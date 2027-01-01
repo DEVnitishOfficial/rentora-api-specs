@@ -1,0 +1,125 @@
+openapi: 3.0.3
+info:
+  title: Rentora Notification API
+  version: 0.1.0
+  description: Alerts for the owner, in the website and by email. Renters get invoices through the owner's own WhatsApp in v0.
+servers: [{ url: https://api.example.com/notification }]
+security: [{ oidc: [] }]
+tags:
+  - { name: Notification, description: The bell in the website }
+  - { name: Preference, description: What is also sent by email }
+
+paths:
+  /v1/notifications:
+    get:
+      operationId: listNotifications
+      tags: [Notification]
+      summary: 'List my notifications, newest first'
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { name: unread, in: query, description: Only unread ones, schema: { type: boolean } }
+        - { $ref: './common.yaml#/components/parameters/Limit' }
+        - { $ref: './common.yaml#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, unread_count]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+                  unread_count: { type: integer }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/notifications/read:
+    post:
+      operationId: markNotificationsRead
+      tags: [Notification]
+      summary: Mark notifications as read
+      description: IDs that do not exist are ignored.
+      x-allowed-roles: [org-owner]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, minItems: 1, maxItems: 100, items: { $ref: './common.yaml#/components/schemas/Id' } }
+      responses:
+        '204': { description: Marked }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/preferences:
+    get:
+      operationId: getPreferences
+      tags: [Preference]
+      summary: Show my email choices
+      description: >-
+        The website calls this after each login. The service then saves the
+        verified email address from the token, which is where emails go.
+      x-allowed-roles: [org-owner]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Preferences' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    put:
+      operationId: setPreferences
+      tags: [Preference]
+      summary: Choose which emails I get
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PreferenceSettings' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Preferences' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+components:
+  securitySchemes:
+    oidc: { $ref: './common.yaml#/components/securitySchemes/oidc' }
+  schemas:
+    NotificationKind:
+      type: string
+      enum: [invoice_overdue, reading_needed, payment_recorded, payment_reversed, invoices_created, org_status_changed]
+    Notification:
+      type: object
+      description: Holds IDs, not names, so the website looks up what to show
+      required: [id, kind, created_at, read]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        kind: { $ref: '#/components/schemas/NotificationKind' }
+        lease_id: { $ref: './common.yaml#/components/schemas/Id' }
+        invoice_id: { $ref: './common.yaml#/components/schemas/Id' }
+        room_id: { $ref: './common.yaml#/components/schemas/Id' }
+        created_at: { type: string, format: date-time }
+        read: { type: boolean }
+    PreferenceSettings:
+      type: object
+      required: [email_kinds]
+      properties:
+        email_kinds:
+          type: array
+          uniqueItems: true
+          description: Everything else is shown in the website only
+          items: { $ref: '#/components/schemas/NotificationKind' }
+    Preferences:
+      type: object
+      required: [email, settings]
+      properties:
+        email: { type: string, format: email }
+        settings: { $ref: '#/components/schemas/PreferenceSettings' }

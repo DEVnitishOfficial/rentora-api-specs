@@ -1,0 +1,594 @@
+openapi: 3.0.3
+info:
+  title: Rentora Billing API
+  version: 0.1.0
+  description: Meter readings, invoices, payments, deposits and money totals. Rules are in the billing plan.
+servers: [{ url: https://api.example.com/billing }]
+security: [{ oidc: [] }]
+tags:
+  - { name: Settings, description: Rates per property }
+  - { name: Reading, description: Electricity meter readings }
+  - { name: Invoice, description: Monthly bills }
+  - { name: Payment, description: 'Money received, and mistakes undone' }
+  - { name: Deposit, description: Security deposit }
+  - { name: Dashboard, description: Totals }
+
+paths:
+  /v1/properties/{property_id}/settings:
+    parameters: [{ $ref: '#/components/parameters/PropertyId' }]
+    get:
+      operationId: getBillingSettings
+      tags: [Settings]
+      summary: Show the billing settings of a property
+      x-allowed-roles: [org-owner]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BillingSettings' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    put:
+      operationId: setBillingSettings
+      tags: [Settings]
+      summary: Replace the billing settings
+      description: Used from the next invoice on. Invoices already sent do not change.
+      x-allowed-roles: [org-owner]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BillingSettings' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BillingSettings' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/properties/{property_id}/reading-sheet:
+    get:
+      operationId: getReadingSheet
+      tags: [Reading]
+      summary: Every occupied room with its last reading, ready to fill in
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: '#/components/parameters/PropertyId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ReadingSheetRow' } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/rooms/{room_id}/readings:
+    parameters:
+      - { name: room_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+    get:
+      operationId: listReadings
+      tags: [Reading]
+      summary: Reading history of a room, newest first
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: './common.yaml#/components/parameters/Limit' }, { $ref: './common.yaml#/components/parameters/Cursor' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Reading' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    post:
+      operationId: createReading
+      tags: [Reading]
+      summary: Enter a meter reading
+      description: >-
+        A value below the last one gets 422, unless meter_replaced is sent.
+        409: there is already a reading for this date or a later one.
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: './common.yaml#/components/parameters/IdempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReadingCreate' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Reading' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/readings/{reading_id}:
+    delete:
+      operationId: deleteReading
+      tags: [Reading]
+      summary: Remove a wrong reading
+      description: >-
+        409: it is not the latest, or it is already on an invoice. In that case
+        correct the amount with an adjustment.
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { name: reading_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+      responses:
+        '204': { description: Removed }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/invoices:
+    get:
+      operationId: listInvoices
+      tags: [Invoice]
+      summary: 'List invoices, for example everything overdue'
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/InvoiceStatus' } }
+        - { name: due_month, in: query, schema: { $ref: './common.yaml#/components/schemas/Month' } }
+        - { name: property_id, in: query, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+        - { name: lease_id, in: query, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+        - { $ref: './common.yaml#/components/parameters/Limit' }
+        - { $ref: './common.yaml#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Invoice' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/invoices/{invoice_id}:
+    get:
+      operationId: getInvoice
+      tags: [Invoice]
+      summary: Show one invoice with its lines
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { name: invoice_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceDetail' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/leases/{lease_id}/adjustments:
+    parameters: [{ $ref: '#/components/parameters/LeaseId' }]
+    get:
+      operationId: listAdjustments
+      tags: [Invoice]
+      summary: List one-time charges and discounts
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: './common.yaml#/components/parameters/Limit' }, { $ref: './common.yaml#/components/parameters/Cursor' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Adjustment' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    post:
+      operationId: createAdjustment
+      tags: [Invoice]
+      summary: Add a one-time charge or discount to the next invoice
+      description: 'Examples: late entry fine ₹100, or ₹200 off for a repair the renter paid. 409: the final invoice was already sent.'
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: './common.yaml#/components/parameters/IdempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AdjustmentCreate' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Adjustment' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/adjustments/{adjustment_id}:
+    delete:
+      operationId: deleteAdjustment
+      tags: [Invoice]
+      summary: Remove an adjustment that is not on an invoice yet
+      description: '409: it is already on an invoice.'
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { name: adjustment_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+      responses:
+        '204': { description: Removed }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/leases/{lease_id}/balance:
+    get:
+      operationId: getBalance
+      tags: [Payment]
+      summary: What the renter owes, has paid in advance and has as deposit
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: '#/components/parameters/LeaseId' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Balance' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/leases/{lease_id}/payments:
+    parameters: [{ $ref: '#/components/parameters/LeaseId' }]
+    get:
+      operationId: listPayments
+      tags: [Payment]
+      summary: Payment history of a renter, newest first
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: './common.yaml#/components/parameters/Limit' }, { $ref: './common.yaml#/components/parameters/Cursor' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Payment' } }
+                  next_cursor: { $ref: './common.yaml#/components/schemas/NextCursor' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    post:
+      operationId: recordPayment
+      tags: [Payment]
+      summary: Record money received by cash, UPI or bank
+      description: >-
+        Clears the oldest due first. Anything left over becomes advance credit.
+        409: this Idempotency-Key was used with different details.
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: './common.yaml#/components/parameters/IdempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentCreate' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Payment' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/payments/{payment_id}/reverse:
+    post:
+      operationId: reversePayment
+      tags: [Payment]
+      summary: Undo a payment entered by mistake
+      description: 'The payment stays visible, marked as reversed. 409: already reversed.'
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { name: payment_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+        - { $ref: './common.yaml#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 3, maxLength: 500 }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Payment' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/leases/{lease_id}/deposit-entries:
+    parameters: [{ $ref: '#/components/parameters/LeaseId' }]
+    get:
+      operationId: listDepositEntries
+      tags: [Deposit]
+      summary: Deposit history, oldest first
+      x-allowed-roles: [org-owner]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/DepositEntry' } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+    post:
+      operationId: createDepositEntry
+      tags: [Deposit]
+      summary: Record deposit money received, deducted, used for dues or refunded
+      description: >-
+        Entries are never edited. To undo one, add a correction. 409: more than
+        the deposit held, or more than the dues when used for dues.
+      x-allowed-roles: [org-owner]
+      parameters: [{ $ref: './common.yaml#/components/parameters/IdempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/DepositEntryCreate' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/DepositEntry' } } } }
+        '400': { $ref: './common.yaml#/components/responses/InvalidRequest' }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+  /v1/dashboard:
+    get:
+      operationId: getDashboard
+      tags: [Dashboard]
+      summary: 'Money for one month, for all properties or one'
+      description: Vacant units come from the property API.
+      x-allowed-roles: [org-owner]
+      parameters:
+        - { name: month, in: query, required: true, schema: { $ref: './common.yaml#/components/schemas/Month' } }
+        - { name: property_id, in: query, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Dashboard' } } } }
+        '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
+        '403': { $ref: './common.yaml#/components/responses/Forbidden' }
+        '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
+        default: { $ref: './common.yaml#/components/responses/Unexpected' }
+
+components:
+  securitySchemes:
+    oidc: { $ref: './common.yaml#/components/securitySchemes/oidc' }
+  parameters:
+    PropertyId: { name: property_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+    LeaseId: { name: lease_id, in: path, required: true, schema: { $ref: './common.yaml#/components/schemas/Id' } }
+  schemas:
+    BillingSettings:
+      type: object
+      required: [invoice_days_before, electricity_unit_paise, fixed_charges]
+      properties:
+        invoice_days_before: { type: integer, minimum: 0, maximum: 15, description: 'How many days before the due date an invoice is created. 5 until changed' }
+        electricity_unit_paise: { type: integer, format: int64, minimum: 0, maximum: 10000, description: Price of one unit. ₹9 is 900. 0 means electricity is not billed, example: 900 }
+        fixed_charges:
+          type: array
+          description: Added to every monthly invoice of this property
+          maxItems: 10
+          items:
+            type: object
+            required: [label, amount_paise]
+            properties:
+              label: { type: string, minLength: 2, maxLength: 60, example: Sweeper }
+              amount_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        upi_id: { type: string, maxLength: 100, pattern: '^[A-Za-z0-9._-]{2,}@[A-Za-z0-9.-]{2,}$', description: Shown on invoices so renters can pay the owner directly }
+
+    MeterValue: { type: integer, minimum: 0, maximum: 99999999, example: 1250 }
+    MeterReplaced:
+      type: object
+      description: Send only when the meter was replaced since the last reading
+      required: [old_meter_final, new_meter_start]
+      properties:
+        old_meter_final: { $ref: '#/components/schemas/MeterValue' }
+        new_meter_start: { $ref: '#/components/schemas/MeterValue' }
+    ReadingCreate:
+      type: object
+      required: [value, read_on]
+      properties:
+        value: { $ref: '#/components/schemas/MeterValue' }
+        read_on: { type: string, format: date }
+        photo_document_id: { $ref: './common.yaml#/components/schemas/Id' }
+        meter_replaced: { $ref: '#/components/schemas/MeterReplaced' }
+    Reading:
+      type: object
+      required: [id, room_id, value, read_on, units_used, on_invoice]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        room_id: { $ref: './common.yaml#/components/schemas/Id' }
+        value: { $ref: '#/components/schemas/MeterValue' }
+        read_on: { type: string, format: date }
+        units_used: { type: integer, description: 'Since the last reading. 0 for the first one', example: 70 }
+        photo_document_id: { $ref: './common.yaml#/components/schemas/Id' }
+        meter_replaced: { $ref: '#/components/schemas/MeterReplaced' }
+        on_invoice: { type: boolean }
+    ReadingSheetRow:
+      type: object
+      required: [room_id, active_leases, needs_reading]
+      properties:
+        room_id: { $ref: './common.yaml#/components/schemas/Id' }
+        active_leases: { type: integer, description: Electricity is split equally between them }
+        last_value: { $ref: '#/components/schemas/MeterValue' }
+        last_read_on: { type: string, format: date }
+        needs_reading: { type: boolean, description: True when the next invoice would go out without electricity }
+
+    InvoiceStatus:
+      type: string
+      enum: [upcoming, part_paid, paid, overdue, cancelled]
+      description: >-
+        overdue wins over part_paid once the due date has passed. cancelled is
+        only for a lease entered by mistake.
+    Invoice:
+      type: object
+      required: [id, number, lease_id, room_id, property_id, period_start, period_end, due_on, status, total_paise, paid_paise, balance_paise, is_final, created_at]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        number: { type: string, description: Counts up per org, example: INV-000123 }
+        lease_id: { $ref: './common.yaml#/components/schemas/Id' }
+        room_id: { $ref: './common.yaml#/components/schemas/Id' }
+        property_id: { $ref: './common.yaml#/components/schemas/Id' }
+        period_start: { type: string, format: date, description: The days the rent covers }
+        period_end: { type: string, format: date }
+        due_on: { type: string, format: date }
+        status: { $ref: '#/components/schemas/InvoiceStatus' }
+        total_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        paid_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        balance_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        is_final: { type: boolean, description: The move-out invoice }
+        created_at: { type: string, format: date-time }
+    InvoiceLine:
+      type: object
+      required: [kind, label, amount_paise]
+      properties:
+        kind: { type: string, enum: [rent, electricity, fixed_charge, charge, discount] }
+        label: { type: string, example: '(1250 - 1180) = 70 units x ₹9' }
+        amount_paise: { type: integer, format: int64, description: Negative for a discount }
+        reading_ids: { type: array, items: { $ref: './common.yaml#/components/schemas/Id' } }
+    InvoiceDetail:
+      type: object
+      required: [invoice, lines, previous_due_paise, total_to_pay_paise]
+      properties:
+        invoice: { $ref: '#/components/schemas/Invoice' }
+        lines: { type: array, items: { $ref: '#/components/schemas/InvoiceLine' } }
+        previous_due_paise: { type: integer, format: int64, minimum: 0, description: Still unpaid on older invoices. Shown here but not part of total_paise }
+        total_to_pay_paise: { type: integer, format: int64, minimum: 0, description: balance_paise + previous_due_paise }
+        upi_id: { type: string }
+
+    AdjustmentCreate:
+      type: object
+      required: [kind, label, amount_paise]
+      properties:
+        kind: { type: string, enum: [charge, discount] }
+        label: { type: string, minLength: 2, maxLength: 120, example: Late entry fine }
+        amount_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+    Adjustment:
+      type: object
+      required: [id, lease_id, kind, label, amount_paise, created_at]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        lease_id: { $ref: './common.yaml#/components/schemas/Id' }
+        kind: { type: string, enum: [charge, discount] }
+        label: { type: string }
+        amount_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        invoice_id: { $ref: './common.yaml#/components/schemas/Id' }
+        created_at: { type: string, format: date-time }
+
+    PaymentMethod: { type: string, enum: [cash, upi, bank_transfer, other] }
+    PaymentCreate:
+      type: object
+      required: [amount_paise, method, paid_on]
+      properties:
+        amount_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        method: { $ref: '#/components/schemas/PaymentMethod' }
+        paid_on: { type: string, format: date, description: Today or earlier }
+        reference: { type: string, maxLength: 100, description: 'For example the UPI reference number' }
+    Payment:
+      type: object
+      required: [id, lease_id, amount_paise, method, source, paid_on, allocations, advance_paise, status, created_at]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        lease_id: { $ref: './common.yaml#/components/schemas/Id' }
+        amount_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        method: { $ref: '#/components/schemas/PaymentMethod' }
+        source: { type: string, enum: [owner, gateway], description: gateway starts in v1 }
+        paid_on: { type: string, format: date }
+        reference: { type: string }
+        allocations:
+          type: array
+          description: Which invoices this money paid
+          items:
+            type: object
+            required: [invoice_id, amount_paise]
+            properties:
+              invoice_id: { $ref: './common.yaml#/components/schemas/Id' }
+              amount_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        advance_paise: { type: integer, format: int64, minimum: 0, description: The part not used by an invoice yet }
+        status: { type: string, enum: [recorded, reversed] }
+        reversed_reason: { type: string }
+        created_at: { type: string, format: date-time }
+    Balance:
+      type: object
+      required: [due_paise, overdue_paise, advance_paise, deposit_agreed_paise, deposit_held_paise]
+      properties:
+        due_paise: { type: integer, format: int64, minimum: 0, description: 'Everything unpaid, including overdue' }
+        overdue_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        advance_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        deposit_agreed_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        deposit_held_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+
+    DepositKind:
+      type: string
+      enum: [received, deduction, used_for_dues, refund, correction]
+      description: >-
+        received adds money. deduction, used_for_dues and refund take money away.
+        correction undoes the entry named in corrects_entry_id.
+    DepositEntryCreate:
+      type: object
+      required: [kind, amount_paise, entry_on]
+      properties:
+        kind: { $ref: '#/components/schemas/DepositKind' }
+        amount_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        entry_on: { type: string, format: date }
+        method: { $ref: '#/components/schemas/PaymentMethod' }
+        reason: { type: string, minLength: 3, maxLength: 500, description: Required for deduction and correction, example: Broken window }
+        corrects_entry_id: { $ref: './common.yaml#/components/schemas/Id' }
+    DepositEntry:
+      type: object
+      required: [id, kind, amount_paise, entry_on, held_after_paise, created_at]
+      properties:
+        id: { $ref: './common.yaml#/components/schemas/Id' }
+        kind: { $ref: '#/components/schemas/DepositKind' }
+        amount_paise: { $ref: './common.yaml#/components/schemas/PositivePaise' }
+        entry_on: { type: string, format: date }
+        method: { $ref: '#/components/schemas/PaymentMethod' }
+        reason: { type: string }
+        corrects_entry_id: { $ref: './common.yaml#/components/schemas/Id' }
+        held_after_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+        created_at: { type: string, format: date-time }
+
+    StatusTotal:
+      type: object
+      required: [invoices, balance_paise]
+      properties:
+        invoices: { type: integer }
+        balance_paise: { $ref: './common.yaml#/components/schemas/Paise' }
+    Dashboard:
+      type: object
+      required: [month, billed_paise, collected_paise, paid_invoices, unpaid, overdue, advance_paise]
+      properties:
+        month: { $ref: './common.yaml#/components/schemas/Month' }
+        billed_paise: { type: integer, format: int64, minimum: 0, description: Invoices due this month }
+        collected_paise: { type: integer, format: int64, minimum: 0, description: 'Money received this month, without deposits' }
+        paid_invoices: { type: integer, description: Invoices due this month that are fully paid }
+        unpaid: { $ref: '#/components/schemas/StatusTotal' }
+        overdue: { $ref: '#/components/schemas/StatusTotal' }
+        advance_paise: { type: integer, format: int64, minimum: 0, description: "Paid in advance and not used yet, as of today" }

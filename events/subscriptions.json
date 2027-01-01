@@ -1,0 +1,14 @@
+{
+  "property": ["lease.started", "lease.ended"],
+  "billing": ["lease.started", "lease.changed", "lease.ended"],
+  "document": ["lease.ended", "renter.erased"],
+  "notification": [
+    "org.status_changed",
+    "invoice.created",
+    "invoice.overdue",
+    "reading.needed",
+    "payment.recorded",
+    "payment.reversed",
+    "renter.erased"
+  ]
+}

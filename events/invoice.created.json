@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "invoice.created",
+  "description": "Sent by billing. An invoice is ready to share.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "type",
+    "org_id",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "invoice.created"
+    },
+    "org_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "invoice_id",
+        "lease_id",
+        "due_on",
+        "total_paise"
+      ],
+      "properties": {
+        "invoice_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "lease_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "due_on": {
+          "type": "string",
+          "format": "date"
+        },
+        "total_paise": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "type": "invoice.created",
+      "org_id": "00000000-0000-4000-8000-000000000008",
+      "occurred_at": "2026-12-10T04:30:00Z",
+      "data": {
+        "invoice_id": "00000000-0000-4000-8000-000000000006",
+        "lease_id": "00000000-0000-4000-8000-000000000001",
+        "due_on": "2026-12-15",
+        "total_paise": 983000
+      }
+    }
+  ]
+}

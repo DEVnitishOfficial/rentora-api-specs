@@ -1,0 +1,7 @@
+apis:
+  property: { root: ./specs/property.yaml, output: ./dist/property.yaml }
+  renter: { root: ./specs/renter.yaml, output: ./dist/renter.yaml }
+  billing: { root: ./specs/billing.yaml, output: ./dist/billing.yaml }
+  document: { root: ./specs/document.yaml, output: ./dist/document.yaml }
+  notification: { root: ./specs/notification.yaml, output: ./dist/notification.yaml }
+telemetry: off

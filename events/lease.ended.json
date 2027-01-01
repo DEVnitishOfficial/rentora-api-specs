@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "lease.ended",
+  "description": "Sent by renter. A renter moved out, or the lease was entered by mistake.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "type",
+    "org_id",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "lease.ended"
+    },
+    "org_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lease_id",
+        "renter_id",
+        "unit_id",
+        "room_id",
+        "property_id",
+        "end_date",
+        "reason"
+      ],
+      "properties": {
+        "lease_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "renter_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "unit_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "room_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "property_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "end_date": {
+          "type": "string",
+          "format": "date"
+        },
+        "reason": {
+          "enum": [
+            "moved_out",
+            "left_without_informing",
+            "asked_to_leave",
+            "entered_by_mistake"
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "type": "lease.ended",
+      "org_id": "00000000-0000-4000-8000-000000000008",
+      "occurred_at": "2026-12-10T04:30:00Z",
+      "data": {
+        "lease_id": "00000000-0000-4000-8000-000000000001",
+        "renter_id": "00000000-0000-4000-8000-000000000002",
+        "unit_id": "00000000-0000-4000-8000-000000000003",
+        "room_id": "00000000-0000-4000-8000-000000000004",
+        "property_id": "00000000-0000-4000-8000-000000000005",
+        "end_date": "2027-01-14",
+        "reason": "moved_out"
+      }
+    }
+  ]
+}

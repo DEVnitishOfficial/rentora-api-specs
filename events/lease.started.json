@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "lease.started",
+  "description": "Sent by renter. A renter moved in.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "type",
+    "org_id",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "lease.started"
+    },
+    "org_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lease_id",
+        "renter_id",
+        "unit_id",
+        "room_id",
+        "property_id",
+        "rent_paise",
+        "deposit_paise",
+        "due_mode",
+        "start_date"
+      ],
+      "properties": {
+        "lease_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "renter_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "unit_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "room_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "property_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rent_paise": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "deposit_paise": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "due_mode": {
+          "enum": [
+            "own_date",
+            "first_of_month"
+          ]
+        },
+        "start_date": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "type": "lease.started",
+      "org_id": "00000000-0000-4000-8000-000000000008",
+      "occurred_at": "2026-12-10T04:30:00Z",
+      "data": {
+        "lease_id": "00000000-0000-4000-8000-000000000001",
+        "renter_id": "00000000-0000-4000-8000-000000000002",
+        "unit_id": "00000000-0000-4000-8000-000000000003",
+        "room_id": "00000000-0000-4000-8000-000000000004",
+        "property_id": "00000000-0000-4000-8000-000000000005",
+        "rent_paise": 900000,
+        "deposit_paise": 900000,
+        "due_mode": "own_date",
+        "start_date": "2026-11-15"
+      }
+    }
+  ]
+}
