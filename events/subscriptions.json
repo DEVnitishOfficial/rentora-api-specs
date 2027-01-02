@@ -1,7 +1,8 @@
 {
   "property": ["lease.started", "lease.ended"],
   "billing": ["lease.started", "lease.changed", "lease.ended"],
-  "document": ["lease.ended", "renter.erased"],
+  "renter": ["org.status_changed"],
+  "document": ["lease.started", "lease.ended", "renter.erased", "org.status_changed"],
   "notification": [
     "org.status_changed",
     "invoice.created",

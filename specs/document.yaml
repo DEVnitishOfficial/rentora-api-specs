@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Rentora Document API
   version: 0.1.0
-  description: Private files such as renter ID documents and meter photos. Platform admins have no access.
+  description: Private photos of renter ID documents and meters. Platform admins have no access.
 servers: [{ url: https://api.example.com/document }]
 security: [{ oidc: [] }]
 tags:
@@ -43,6 +43,7 @@ paths:
       description: >-
         Upload the file with the ticket, then call complete. An upload that is
         never completed is removed after a day. 404: no such renter or room.
+        409: a renter or room can have at most 30 documents.
       x-allowed-roles: [org-owner]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/DocumentCreate' } } } }
       responses:
@@ -60,6 +61,7 @@ paths:
         '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
         '403': { $ref: './common.yaml#/components/responses/Forbidden' }
         '404': { $ref: './common.yaml#/components/responses/NotFound' }
+        '409': { $ref: './common.yaml#/components/responses/Conflict' }
         '422': { $ref: './common.yaml#/components/responses/ValidationFailed' }
         default: { $ref: './common.yaml#/components/responses/Unexpected' }
 
@@ -68,7 +70,7 @@ paths:
     get:
       operationId: getDocument
       tags: [Document]
-      summary: Show a document's details and scan status
+      summary: Show a document's details and status
       x-allowed-roles: [org-owner]
       responses:
         '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Document' } } } }
@@ -95,12 +97,13 @@ paths:
       tags: [Document]
       summary: Say that the upload finished
       description: >-
-        Starts the file type check and the malware scan. The file cannot be
-        opened until its status is ready. 409: nothing was uploaded.
+        The photo is drawn again as a new file, which removes its location and
+        anything hidden in it. It cannot be opened until its status is ready.
+        409: nothing was uploaded.
       x-allowed-roles: [org-owner]
       parameters: [{ $ref: '#/components/parameters/DocumentId' }]
       responses:
-        '202': { description: Scanning, content: { application/json: { schema: { $ref: '#/components/schemas/Document' } } } }
+        '202': { description: Processing, content: { application/json: { schema: { $ref: '#/components/schemas/Document' } } } }
         '401': { $ref: './common.yaml#/components/responses/Unauthenticated' }
         '403': { $ref: './common.yaml#/components/responses/Forbidden' }
         '404': { $ref: './common.yaml#/components/responses/NotFound' }
@@ -164,7 +167,7 @@ components:
         subject_type: { type: string, enum: [renter, room], description: room is only for meter_photo }
         subject_id: { $ref: './common.yaml#/components/schemas/Id' }
         kind: { $ref: '#/components/schemas/DocumentKind' }
-        content_type: { type: string, enum: [image/jpeg, image/png, application/pdf] }
+        content_type: { type: string, enum: [image/jpeg, image/png, image/webp] }
         size_bytes: { type: integer, minimum: 1, maximum: 10485760, description: At most 10 MB }
         aadhaar_is_masked:
           type: boolean
@@ -177,11 +180,11 @@ components:
         subject_type: { type: string, enum: [renter, room] }
         subject_id: { $ref: './common.yaml#/components/schemas/Id' }
         kind: { $ref: '#/components/schemas/DocumentKind' }
-        content_type: { type: string }
+        content_type: { type: string, description: Of the upload. The file you open is always a JPEG }
         size_bytes: { type: integer }
-        status: { type: string, enum: [awaiting_upload, scanning, ready, rejected] }
-        rejected_because: { type: string, enum: [wrong_type, too_large, malware] }
-        delete_after: { type: string, format: date, description: 'Set at move-out. The file is deleted on this day' }
+        status: { type: string, enum: [awaiting_upload, processing, ready, rejected] }
+        rejected_because: { type: string, enum: [not_a_photo, failed] }
+        delete_after: { type: string, format: date, description: 'The file is deleted on this day. Missing while the renter lives here, and for rooms' }
         created_at: { type: string, format: date-time }
     ViewLink:
       type: object

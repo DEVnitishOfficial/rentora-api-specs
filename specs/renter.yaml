@@ -14,10 +14,10 @@ paths:
     get:
       operationId: listRenters
       tags: [Renter]
-      summary: Find renters by name or phone
+      summary: Find renters by name, phone or room number
       x-allowed-roles: [org-owner]
       parameters:
-        - { name: q, in: query, description: 'Part of a name, or the last digits of a phone number', schema: { type: string, minLength: 2, maxLength: 100 } }
+        - { name: q, in: query, description: 'Part of a name, the last digits of a phone number, or the room number', schema: { type: string, minLength: 2, maxLength: 100 } }
         - { name: living_here, in: query, description: Only renters with (true) or without (false) an active lease, schema: { type: boolean } }
         - { name: police_verification, in: query, schema: { $ref: '#/components/schemas/PoliceVerification' } }
         - { $ref: './common.yaml#/components/parameters/Limit' }
@@ -156,8 +156,10 @@ paths:
       summary: Move a renter in
       description: >-
         Checks the unit with the property service and sends lease.started, which
-        updates the vacancy and creates the first invoice. 409: the unit already
-        has an active lease, or the house rules changed since they were shown.
+        updates the vacancy and creates the first invoice. The start date can be
+        in the past, or at most 60 days ahead. 409: the unit or the renter
+        already has an active lease, someone else lived there on the start
+        date, or the house rules changed since they were shown.
       x-allowed-roles: [org-owner]
       parameters: [{ $ref: './common.yaml#/components/parameters/IdempotencyKey' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LeaseStart' } } } }
@@ -191,7 +193,8 @@ paths:
       tags: [Lease]
       summary: Change this renter's rent from a date
       description: >-
-        Invoices already sent never change. Sends lease.changed. 409: the lease
+        Starts today or later. Invoices already sent never change. Sends
+        lease.changed. 409: the lease
         has ended, or an invoice for that date was already sent.
       x-allowed-roles: [org-owner]
       parameters: [{ $ref: '#/components/parameters/LeaseId' }, { $ref: './common.yaml#/components/parameters/IdempotencyKey' }]
